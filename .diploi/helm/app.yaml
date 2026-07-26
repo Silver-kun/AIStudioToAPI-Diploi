@@ -1,0 +1,88 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: app
+  labels:
+    app: app
+spec:
+  selector:
+    matchLabels:
+      app: app
+  # Recreate, never RollingUpdate. Two replicas would contend for the same
+  # hostPath auth directory and the same Camoufox profile lock, which corrupts
+  # the stored Google session.
+  strategy:
+    type: Recreate
+  replicas: {{ ternary 1 0 .Values.enabled }}
+  template:
+    metadata:
+      labels:
+        app: app
+    spec:
+      # Firefox needs time to shut down cleanly and flush session state.
+      terminationGracePeriodSeconds: 30
+      imagePullSecrets:
+        - name: diploi-pull-secret
+
+      # Create the subdirectories on the persistent volume before the app
+      # starts. Reuses the app image so this costs no extra pull.
+      initContainers:
+        - name: init-state-dirs
+          image: {{ .Values.images.app }}
+          imagePullPolicy: Always
+          command:
+            - /bin/sh
+            - -c
+            - mkdir -p /state/auth /state/stats && chmod 0777 /state/auth /state/stats
+          volumeMounts:
+            - name: app-state
+              mountPath: /state
+
+      containers:
+        - name: app
+          image: {{ .Values.images.app }}
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 7860
+              name: http
+          env:
+            {{- range .Values.env }}
+            - name: {{ .identifier }}
+              value: {{ .value | quote }}
+            {{- end }}
+            - name: APP_PUBLIC_URL
+              value: {{ .Values.hosts.app }}
+            - name: STAGE
+              value: {{ .Values.stage }}
+          volumeMounts:
+            # Google session files (auth-0.json, auth-1.json, ...).
+            - name: app-state
+              mountPath: /app/configs/auth
+              subPath: auth
+            # Usage statistics (usage-stats.jsonl).
+            - name: app-state
+              mountPath: /app/data
+              subPath: stats
+            # Firefox crashes on the default 64 MB /dev/shm.
+            - name: dshm
+              mountPath: /dev/shm
+
+          # Readiness only. A liveness probe would restart the pod during a
+          # long browser-context initialisation or an account switch.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 7860
+            initialDelaySeconds: 15
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+
+      volumes:
+        - name: app-state
+          hostPath:
+            path: {{ .Values.storage.data.hostPath }}
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 512Mi

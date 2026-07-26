@@ -1,0 +1,43 @@
+# ---------------------------------------------------------------------------
+# Local / self-hosted run. Not used by Diploi — Diploi builds the Dockerfile
+# and renders .diploi/helm instead. This exists so the exact same image can be
+# verified on a laptop or a VPS before deploying.
+#
+#   cp .env.example .env      # then edit API_KEYS + WEB_CONSOLE_PASSWORD
+#   docker compose up -d
+#   open http://localhost:7860
+# ---------------------------------------------------------------------------
+
+services:
+  aistudio-to-api:
+    image: ghcr.io/ibuhub/aistudio-to-api:v1.3.5
+    container_name: aistudio-to-api
+    restart: unless-stopped
+
+    ports:
+      - '7860:7860'
+
+    env_file:
+      - .env
+
+    volumes:
+      # Google session files. Persist these or you re-login after every restart.
+      - ./auth:/app/configs/auth
+      # Usage statistics.
+      - ./data:/app/data
+
+    # Firefox crashes on Docker's default 64 MB /dev/shm.
+    shm_size: '1gb'
+
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "require('http').get('http://localhost:7860/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3

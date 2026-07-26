@@ -1,0 +1,181 @@
+# ---------------------------------------------------------------------------
+# AIStudioToAPI — Diploi Component
+#
+# Exposes Google AI Studio Build as OpenAI-, Gemini- and Anthropic-compatible
+# APIs. Wraps the upstream project https://github.com/iBUHub/AIStudioToAPI
+#
+# Reference: https://docs.diploi.com/reference/diploi-yaml
+# ---------------------------------------------------------------------------
+
+diploiVersion: v1.0
+type: component
+name: AIStudioToAPI
+description: Google AI Studio Build exposed as OpenAI-, Gemini- and Anthropic-compatible APIs. Includes a web console with browser-in-browser (VNC) Google login, multi-account rotation and tool calling.
+
+# Lets users attach extra custom domains to the same service.
+supportsAdditionalHosts: { serviceName: 'app' }
+
+# ---------------------------------------------------------------------------
+# Hosts
+#
+# Everything is served on a single port. The REST APIs, the web console and the
+# noVNC login stream (websocket upgrade on /vnc) all go through port 7860, so
+# one ingress is all this component needs.
+# ---------------------------------------------------------------------------
+hosts:
+  - name: AIStudioToAPI
+    identifier: app
+    port: 7860
+
+# ---------------------------------------------------------------------------
+# Persistent storage
+#
+# Google session state lives on disk as configs/auth/auth-N.json. Without a
+# persistent volume you would have to redo the VNC login after every restart.
+# Mounted as two subPaths of this one volume:
+#   auth/  -> /app/configs/auth   (Google sessions)
+#   stats/ -> /app/data           (usage statistics)
+# ---------------------------------------------------------------------------
+storage:
+  - identifier: data
+    sizeMiB: 1024
+
+# ---------------------------------------------------------------------------
+# User-editable parameters (shown in the Diploi dashboard)
+# ---------------------------------------------------------------------------
+parameterGroups:
+  - name: API Access
+    identifier: access
+    description: Credentials clients use to call the API, and the login for the web console.
+    parameters:
+      - name: API Keys
+        identifier: API_KEYS
+        defaultValue: '${generate-random-password:32}'
+        type: secret
+      - name: Web Console Username
+        identifier: WEB_CONSOLE_USERNAME
+        defaultValue: admin
+        type: string
+      - name: Web Console Password
+        identifier: WEB_CONSOLE_PASSWORD
+        defaultValue: '${generate-random-password:24}'
+        type: secret
+
+  - name: Runtime
+    identifier: runtime
+    description: Browser pool size, streaming behaviour and account rotation.
+    parameters:
+      - name: Max Concurrent Accounts
+        identifier: MAX_CONTEXTS
+        defaultValue: 1
+        type: integer
+      # Defaults to "fake" deliberately. On a real AI Studio Build account,
+      # "real" streaming returned 403 PERMISSION_DENIED from Google on every
+      # streamed request while non-streamed requests succeeded. "fake" buffers
+      # the reply and replays it as SSE, so streaming clients always work.
+      # Switch to "real" if your account supports it and you want lower
+      # time-to-first-token. See docs/ENVIRONMENT.md.
+      - name: Streaming Mode
+        identifier: STREAMING_MODE
+        defaultValue: fake
+        type: string
+      - name: Switch Account After N Requests
+        identifier: SWITCH_ON_USES
+        defaultValue: 40
+        type: integer
+      - name: Switch Account After N Failures
+        identifier: FAILURE_THRESHOLD
+        defaultValue: 3
+        type: integer
+      - name: Timezone
+        identifier: TZ
+        defaultValue: UTC
+        type: string
+      - name: Log Level
+        identifier: LOG_LEVEL
+        defaultValue: INFO
+        type: string
+
+  - name: Outbound Proxy
+    identifier: proxy
+    description: Optional. Set these only if this deployment needs an egress proxy to reach Google.
+    parameters:
+      - name: HTTP Proxy
+        identifier: HTTP_PROXY
+        defaultValue: ''
+        type: string
+      - name: HTTPS Proxy
+        identifier: HTTPS_PROXY
+        defaultValue: ''
+        type: string
+      - name: No Proxy
+        identifier: NO_PROXY
+        defaultValue: ''
+        type: string
+
+# ---------------------------------------------------------------------------
+# Fixed environment
+#
+# Values that are correct for Diploi and should not normally be changed.
+# Anything not listed here falls back to the application's own default; see
+# docs/ENVIRONMENT.md for the complete inventory.
+# ---------------------------------------------------------------------------
+environmentVariables:
+  - identifier: NODE_ENV
+    defaultValue: production
+  - identifier: PORT
+    defaultValue: 7860
+  - identifier: HOST
+    defaultValue: 0.0.0.0
+
+  # Diploi terminates TLS at the ingress, so session cookies must be Secure.
+  - identifier: SECURE_COOKIES
+    defaultValue: true
+
+  # Baked into the upstream image at this path.
+  - identifier: CAMOUFOX_EXECUTABLE_PATH
+    defaultValue: /app/camoufox-linux/camoufox
+
+  - identifier: INITIAL_AUTH_INDEX
+    defaultValue: 0
+  - identifier: ENABLE_AUTH_UPDATE
+    defaultValue: true
+  - identifier: ENABLE_USAGE_STATS
+    defaultValue: true
+  - identifier: MAX_RETRIES
+    defaultValue: 3
+  - identifier: RETRY_DELAY
+    defaultValue: 2000
+  - identifier: STREAM_TIMEOUT_MS
+    defaultValue: 60000
+  - identifier: FAKE_STREAM_TIMEOUT_MS
+    defaultValue: 300000
+  - identifier: IMMEDIATE_SWITCH_STATUS_CODES
+    defaultValue: 429,503
+  - identifier: SAFETY_SETTINGS_THRESHOLD
+    defaultValue: OFF
+  - identifier: RATE_LIMIT_MAX_ATTEMPTS
+    defaultValue: 5
+  - identifier: RATE_LIMIT_WINDOW_MINUTES
+    defaultValue: 15
+  - identifier: CHECK_UPDATE
+    defaultValue: true
+  - identifier: FORCE_THINKING
+    defaultValue: false
+  - identifier: FORCE_WEB_SEARCH
+    defaultValue: false
+  - identifier: FORCE_CODE_EXECUTION
+    defaultValue: false
+  - identifier: FORCE_URL_CONTEXT
+    defaultValue: false
+
+# ---------------------------------------------------------------------------
+# Images
+#
+# Built from the Dockerfile in this repository. That Dockerfile is a thin layer
+# over the upstream multi-arch image, so the build is effectively a pull — the
+# Camoufox browser, the Xvfb/VNC stack and all npm dependencies are already
+# baked in and are never downloaded at build time.
+# ---------------------------------------------------------------------------
+images:
+  - identifier: app

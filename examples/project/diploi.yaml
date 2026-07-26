@@ -1,0 +1,18 @@
+# ---------------------------------------------------------------------------
+# Example Diploi PROJECT manifest.
+#
+# This is what lives in *your* project repository — not in the component repo.
+# Copy this file plus .github/workflows/Build.yaml into a fresh repo, push, and
+# point Diploi at it. That is the whole setup.
+#
+# Replace OWNER/REPO below with wherever you host the component.
+# ---------------------------------------------------------------------------
+
+diploiVersion: v1.0
+
+components:
+  - name: AIStudioToAPI
+    identifier: aistudio
+    package: https://github.com/OWNER/AIStudioToAPI-Diploi#v1.0.0
+
+addons: []

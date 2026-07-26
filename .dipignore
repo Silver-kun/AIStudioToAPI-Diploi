@@ -1,0 +1,12 @@
+# Paths Diploi should not copy into a consumer's generated project repo.
+#
+# Documentation and local-only helpers only. Nothing functional is listed here:
+# .diploi/helm and diploi.yaml are read from this package by the platform and
+# must never be excluded.
+docs/
+examples/
+AGENTS.md
+CLAUDE.md
+NOTICE
+compose.yaml
+.env.example

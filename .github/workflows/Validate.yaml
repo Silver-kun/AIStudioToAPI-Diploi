@@ -1,0 +1,102 @@
+# Guards the two things that silently break a Diploi deployment:
+# a manifest that does not parse, and a Helm template that does not render.
+#
+# This component is built by the *consuming project's* Build.yaml, so there is
+# deliberately no image build here.
+
+name: Validate
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Manifests and templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Parse every YAML file
+        run: |
+          python3 - <<'PY'
+          import sys, yaml, pathlib
+          bad = []
+          for p in sorted(pathlib.Path('.').rglob('*.y*ml')):
+              if '.diploi/helm' in str(p):
+                  continue  # Go templates, not valid YAML until rendered
+              try:
+                  list(yaml.safe_load_all(p.read_text()))
+                  print('ok  ', p)
+              except Exception as e:
+                  bad.append((p, e)); print('FAIL', p, e)
+          sys.exit(1 if bad else 0)
+          PY
+
+      - name: Check diploi.yaml structure
+        run: |
+          python3 - <<'PY'
+          import sys, yaml
+          d = yaml.safe_load(open('diploi.yaml'))
+          errs = []
+          if d.get('diploiVersion') != 'v1.0':      errs.append('diploiVersion must be v1.0')
+          if d.get('type') != 'component':          errs.append('type must be component')
+          for key in ('name', 'hosts', 'images', 'storage'):
+              if key not in d:                      errs.append(f'missing key: {key}')
+          ports = {h['port'] for h in d.get('hosts', [])}
+          if ports != {7860}:                       errs.append(f'hosts port must be 7860, got {ports}')
+          env = {e['identifier']: e['defaultValue'] for e in d.get('environmentVariables', [])}
+          if str(env.get('PORT')) != '7860':        errs.append('PORT must match the host port 7860')
+          for e in errs: print('FAIL', e)
+          sys.exit(1 if errs else 0)
+          PY
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v4
+
+      - name: Render Helm templates
+        run: |
+          mkdir -p /tmp/chart/templates
+          cp .diploi/helm/*.yaml /tmp/chart/templates/
+          printf 'apiVersion: v2\nname: aistudio\nversion: 0.0.0\n' > /tmp/chart/Chart.yaml
+          helm template t /tmp/chart \
+            --set enabled=true \
+            --set stage=production \
+            --set images.app=example/image:tag \
+            --set storage.data.hostPath=/tmp/state \
+            --set hosts.app=example.diploi.app \
+            --set 'endpoints[0].url=example.diploi.app' \
+            --set 'endpoints[0].serviceName=app' \
+            --set 'endpoints[0].port=7860' \
+            --set 'ports[0].serviceName=app' \
+            --set 'ports[0].port=7860' \
+            --set 'ports[0].identifier=http' \
+            > /tmp/rendered.yaml
+          cat /tmp/rendered.yaml
+
+      - name: Validate rendered manifests against Kubernetes schemas
+        run: |
+          curl -fsSL -o kubeconform.tgz \
+            https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz
+          tar xzf kubeconform.tgz
+          ./kubeconform -strict -summary /tmp/rendered.yaml
+
+      - name: Confirm the pinned upstream image exists and is multi-arch
+        run: |
+          TAG=$(grep -oP 'ARG UPSTREAM_VERSION=\K.*' Dockerfile)
+          echo "Pinned upstream tag: $TAG"
+          docker manifest inspect "ghcr.io/ibuhub/aistudio-to-api:$TAG" > /tmp/manifest.json
+          for arch in amd64 arm64; do
+            grep -q "\"architecture\": \"$arch\"" /tmp/manifest.json \
+              && echo "  $arch ok" \
+              || { echo "  MISSING $arch — Diploi builds on arm64"; exit 1; }
+          done
+
+      - name: No secrets committed
+        run: |
+          if git ls-files | grep -Ei 'auth-[0-9]+\.json|^\.env$'; then
+            echo "FAIL: a credential file is tracked"; exit 1
+          fi
+          echo "clean"

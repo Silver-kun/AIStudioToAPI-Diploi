@@ -1,0 +1,19 @@
+# Secrets — never commit a Google session file.
+.env
+.env.local
+.env.*.local
+auth/
+configs/auth/
+*.auth.json
+auth-*.json
+
+# Local runtime state
+data/
+usage-stats.jsonl
+proxylist.txt
+proxy_mapping.json
+
+# Misc
+node_modules/
+.DS_Store
+*.log

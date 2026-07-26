@@ -1,0 +1,31 @@
+AIStudioToAPI-Diploi
+====================
+
+This repository is a *packaging layer*. It contains no source code from the
+application it deploys. It consists of a Diploi component manifest, two thin
+Dockerfiles, Helm templates and documentation.
+
+The application itself is:
+
+    AIStudioToAPI
+    https://github.com/iBUHub/AIStudioToAPI
+    Authors: Ellinav, iBenzene, bbbugg
+    Licensed under Creative Commons Attribution-NonCommercial 4.0 International
+    (CC BY-NC 4.0)
+
+which in turn derives from the upstream "ais2api" project by Ellinav.
+
+The container image referenced by the Dockerfiles,
+ghcr.io/ibuhub/aistudio-to-api, is published by the AIStudioToAPI authors. It
+is pulled as-is and is not modified or redistributed by this repository.
+
+The icon in .diploi/icon.svg is taken from the AIStudioToAPI web console
+(ui/public/AIStudio_icon.svg) and remains under CC BY-NC 4.0.
+
+The LICENSE file in this repository reproduces CC BY-NC 4.0 so that the terms
+travel with the packaging. NON-COMMERCIAL USE ONLY applies to the application
+you are deploying. Deploying it on Diploi does not change that.
+
+Nothing here is affiliated with, endorsed by, or supported by Google. Automating
+a Google account may violate Google's Terms of Service. You are responsible for
+how you use it and for any account consequences.
